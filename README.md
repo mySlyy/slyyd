@@ -17,30 +17,42 @@ Architecture, decisions and the functional spec live in the hub,
 | Lineage and licence | [ADR 0010](https://github.com/mySlyy/.github/blob/main/docs/adr/0010_lineage_and_licences.md) |
 | Repo brief | [`docs/handoffs/slyyd.md`](https://github.com/mySlyy/.github/blob/main/docs/handoffs/slyyd.md) |
 
-## State: seeded, does not build yet
+## State: the perimeter works, TLS does not
 
-This repo was seeded on 2026-12-06 from slyy-desktop `crates/host-core` with
-`git filter-repo`, so blame survives: 807 commits, back to the first commit that
-touched the gateway. **Nothing has been slimmed yet**, so the Rust CI job is red
-on purpose. What has to happen before it is green (spec S1):
+Seeded on 2026-12-06 from slyy-desktop `crates/host-core` with `git
+filter-repo`, so blame survives: 807 commits, back to the first commit that
+touched the gateway.
 
-1. **Replace the banned crates.** The seeded code pulls `tokio` (full),
-   `tokio-rustls`, `tokio-tungstenite`, `rusqlite` (bundled), `reqwest`, `ring`,
-   `serde_json`, `regex` and `mimalloc`. `deny.toml` bans all of them. The
-   replacements are threads, the OS's `libssl` and `libsqlite3`, and the codecs
-   shared with slyy-haven's `haven-core`.
-2. **Drop the desktop-only modules.** Window state, keyboard, computer use, data
-   relocation, plugin UI and the rest of the desktop surface do not belong in the
-   DART and are most of the 13.2 MB the binary weighs today.
-3. **Fix the one test that reaches outside this repo.** `crates/host-core`'s
-   `racp_constants_match_shared_contract` reads
-   `../../packages/shared/src/racp.ts`, which only exists in slyy-desktop. It
-   should check the vendored `contracts/racp.v1.schema.json` instead.
-4. **Rename the crate.** It is still `pi-desktop-host-core` (hub I-08).
+`crates/slyyd` is the built crate. It is the perimeter, rewritten off the async
+runtime per [ADR 0013](https://github.com/mySlyy/.github/blob/main/docs/adr/0013_slyyd_size_budget.md)
+§7 — the pure modules came across unchanged because their tests *are* the
+perimeter's specification, and only the I/O was rewritten for threads:
 
-Only then do the measurements in ADR 0013 mean anything. The first real task is
-to record what the gateway alone weighs once extracted, which decides how much
-of the rewrite the budget actually forces.
+| Module | Origin |
+| --- | --- |
+| `handshake.rs`, `config.rs`, `throttle.rs` | host-core gateway mode, unchanged but for the binary name and one test |
+| `crypto.rs`, `ws.rs` | new: SHA-1, base64 and the slice of RFC 6455 a text-only relay needs, replacing tungstenite |
+| `relay.rs`, `main.rs` | rewritten: threads and blocking sockets instead of tokio and `select!` |
+
+**Measured, not estimated:** 384,704 B — 37% of the 1000 kB gate. ADR 0013
+projected 2.5–4 MB had the async stack been kept, which is why it was not.
+
+Install it with [`docs/install.md`](docs/install.md); `curl | sh` is the
+bootstrap path, not how a production DART gets its server.
+
+### What is missing
+
+1. **Server-side TLS** (spec E1). `--tls-cert`/`--tls-key` are parsed and then
+   refused, so only a loopback `--listen` works. The DART's edge router passes
+   TLS through, so this is required before a real device connects.
+2. **The RACP server**, ported from the TypeScript reference in slyy-desktop
+   `packages/racp`, whose tests are the conformance list (ADR 0012).
+3. **Devices and pairing**, the model gateway, the `pi` supervisor — the rest of
+   `docs/slyyd/spec.md`'s build order.
+
+`crates/host-core` is still in the tree, excluded from the workspace: it is the
+seed the port reads from, and it pulls every crate `deny.toml` bans. Taking a
+module across means rewriting it to the budget, not re-exporting it.
 
 ## Contracts
 

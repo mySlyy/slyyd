@@ -1,9 +1,12 @@
 # Workspace root for slyyd, the DART's server (hub ADR 0012).
 #
-# Seeded from slyy-desktop crates/host-core with history (ADR 0004); the
-# release profile is the one the 1000 kB gate needs (ADR 0013).
+# Only crates/slyyd is built. crates/host-core is the seed from slyy-desktop,
+# kept in the tree with its history for the port (ADR 0004, spec S1) but
+# excluded from the workspace: it pulls every crate deny.toml bans and would
+# bust the 1000 kB gate on its own.
 [workspace]
-members = ["crates/host-core"]
+members = ["crates/slyyd"]
+exclude = ["crates/host-core"]
 resolver = "2"
 
 [workspace.package]

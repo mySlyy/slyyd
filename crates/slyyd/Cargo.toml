@@ -1,0 +1,16 @@
+[package]
+name = "slyyd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The DART's server: RACP-WS front door for one user's microVM"
+
+[[bin]]
+name = "slyyd"
+path = "src/main.rs"
+
+[dependencies]
+# httparse is the one dependency worth keeping (ADR 0013): small, no_std-capable
+# and already fuzzed upstream. Everything else - TLS, WebSocket framing, SHA-1,
+# base64, threads - is the OS's or ours, so the gate stays reachable.
+httparse = "1"

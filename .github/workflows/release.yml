@@ -1,0 +1,80 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build and publish"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  # 1000 kB, the gate from hub ADR 0013.
+  SLYYD_SIZE_LIMIT: 1024000
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          # The DART runs Linux on both architectures (slyyd/spec.md,
+          # non-functional targets).
+          - target: x86_64-unknown-linux-gnu
+            linker: ""
+          - target: aarch64-unknown-linux-gnu
+            linker: aarch64-linux-gnu-gcc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Cross linker for aarch64
+        if: matrix.linker != ''
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
+      - name: Build
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: ${{ matrix.linker }}
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Size gate
+        run: scripts/size-check.sh target/${{ matrix.target }}/release/slyyd "$SLYYD_SIZE_LIMIT"
+      - name: Stage the artifact
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/slyyd" "dist/slyyd-${{ matrix.target }}"
+          ( cd dist && sha256sum "slyyd-${{ matrix.target }}" > "slyyd-${{ matrix.target }}.sha256" )
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slyyd-${{ matrix.target }}
+          path: dist/*
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: staged
+      - name: Collect artifacts and one checksum file
+        run: |
+          mkdir -p dist
+          find staged -type f -name 'slyyd-*' -not -name '*.sha256' -exec cp {} dist/ \;
+          cp scripts/install.sh dist/install.sh
+          ( cd dist && sha256sum slyyd-* install.sh > SHA256SUMS )
+          cat dist/SHA256SUMS
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "slyyd $TAG" \
+            --notes-file .github/release-notes.md \
+            dist/* || gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
