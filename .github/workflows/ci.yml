@@ -29,10 +29,17 @@ jobs:
         run: |
           git clone --quiet https://github.com/mySlyy/.github.git .hub
           git -C .hub checkout --quiet "$(cat contracts/hub_ref)"
-      - name: Verify the vendored RACP contract
+      # slyyd has no generated types yet, so there is nothing for
+      # gen_contracts.py verify to diff: what matters is that the vendored copy
+      # is byte-identical to the hub at the pinned commit, and that the hub's
+      # own pin is consistent. When the RACP port needs generated types, add
+      # the generator step beside this one (hub ADR 0002, 0006).
+      - name: Vendored contract is identical to the hub at the pin
         run: |
-          python3 .hub/scripts/gen_contracts.py verify \
-            --hub .hub --contract racp-v1 --schema contracts/racp.v1.schema.json
+          cmp contracts/racp.v1.schema.json .hub/contracts/racp/v1/racp.schema.json
+          echo "vendored racp.v1 matches hub $(cat contracts/hub_ref)"
+      - name: The hub's own contract pins are consistent
+        run: cd .hub && python3 scripts/check_contracts.py
 
   # Only crates/slyyd is in the workspace; crates/host-core is the excluded
   # seed the port reads from (ADR 0004, spec S1). The size gate runs on every
