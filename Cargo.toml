@@ -1,0 +1,21 @@
+# Workspace root for slyyd, the DART's server (hub ADR 0012).
+#
+# Seeded from slyy-desktop crates/host-core with history (ADR 0004); the
+# release profile is the one the 1000 kB gate needs (ADR 0013).
+[workspace]
+members = ["crates/host-core"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "LGPL-3.0-or-later"
+
+# Size is a gate, not a goal (ADR 0013): scripts/size-check.sh fails the build
+# above 1000 kB. Same settings slyy-haven uses to ship havend at ~460 kB.
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

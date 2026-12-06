@@ -1,0 +1,58 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # 1000 kB, the gate from hub ADR 0013.
+  SLYYD_SIZE_LIMIT: 1024000
+
+jobs:
+  # The contract gate is pure Python and passes from the first commit: it
+  # re-hashes the vendored RACP schema against the hub pin in contracts/hub_ref
+  # (hub ADR 0002, 0006).
+  contracts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Clone the hub at the pinned commit
+        run: |
+          git clone --quiet https://github.com/mySlyy/.github.git .hub
+          git -C .hub checkout --quiet "$(cat contracts/hub_ref)"
+      - name: Verify the vendored RACP contract
+        run: |
+          python3 .hub/scripts/gen_contracts.py verify \
+            --hub .hub --contract racp-v1 --schema contracts/racp.v1.schema.json
+
+  # Rust jobs are expected red until the slimming of spec S1 lands: the seeded
+  # host-core still carries desktop-only modules and the banned crates, and one
+  # test reads a path that only existed in slyy-desktop. Keeping them here from
+  # day one is deliberate (hub ADR 0012 seeding, slyyd/spec.md build order 1):
+  # the gate must be visible while the code is brought under it, not added
+  # afterwards.
+  rust:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo build --release
+      - name: Size gate
+        run: scripts/size-check.sh target/release/slyyd "$SLYYD_SIZE_LIMIT"
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories bans licenses

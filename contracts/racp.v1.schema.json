@@ -1,0 +1,3552 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mySlyy/.github/contracts/racp/v1/racp.schema.json",
+  "title": "RACP v1",
+  "description": "Remote Agent Control Protocol: clients (Haven, Desktop gateway build, slyy-mo) <-> Slyyd. JSON-RPC 2.0 over WebSocket. Field names camelCase. Authored here (ADR 0006); TypeBox in slyy-desktop, Rust in Slyyd and Haven, Swift in HavenKit are generated from it. Prose semantics: slyy-desktop docs/spec/03-runtime/19-remote-agent-control-protocol.md (section refs below).",
+  "x-protocol-version": "1.0",
+  "x-compat": "Same major is compatible; client version must match ^\\d+\\.\\d+$; another major fails with PROTOCOL_MISMATCH. Unknown enum values decode to unknown (ADR 0002).",
+  "x-transport": {
+    "binding": "RACP-WS (normative). RACP-HTTP browser profile unscheduled, RACP-GRPC reserved.",
+    "endpoint": "wss://<authority>/v1/racp/ws",
+    "gateway_endpoint": "wss://<gateway>/v1/hosts/{hostId}/racp/ws",
+    "subprotocol": "pi-racp.v1.jsonrpc",
+    "framing": "one UTF-8 JSON-RPC message per text frame; binary frames rejected; no batches",
+    "heartbeat_seconds": 30,
+    "auth": "Authorization: Bearer on the HTTP upgrade only, never in the URL. pdt1. = device token, ppt1. = single-use pairing token (<= 10 min). Stored SHA-256 hashed on the Host.",
+    "first_call": "connection/initialize, then the client sends notifications/initialized",
+    "context": "Every request carries params.context (RequestContext). Mutations need context.idempotencyKey, stable across retries; JSON-RPC id is not the idempotency key.",
+    "close_codes": {
+      "4401": "device revoked"
+    },
+    "reconnect": "Never re-send an in-flight request; pending calls fail with HOST_DISCONNECTED; a retry keeps the idempotency key.",
+    "spec": "§4, §11.1, §14a"
+  },
+  "x-roles": {
+    "values": [
+      "viewer",
+      "controller",
+      "approver",
+      "owner"
+    ],
+    "rules": "Additive. owner implies all; controller and approver each imply viewer; approver does not imply controller and vice versa. authenticated = any valid credential. A method's role is the minimum; the Host still checks tenant, project, session state, policy and the permission ceiling (security §4.1).",
+    "spec": "§6"
+  },
+  "x-methods": {
+    "connection/initialize": {
+      "role": "authenticated",
+      "profile": "v1",
+      "mutation": false,
+      "params": "InitializeParams",
+      "result": "InitializeResult",
+      "spec": "§3"
+    },
+    "connection/ping": {
+      "role": "authenticated",
+      "profile": "v1",
+      "mutation": false
+    },
+    "host/list": {
+      "role": "authenticated",
+      "profile": "v1",
+      "mutation": false,
+      "result": "HostSummary[]",
+      "spec": "§7.7; Gateway only, a direct Host answers METHOD_NOT_FOUND"
+    },
+    "project/list": {
+      "role": "viewer",
+      "profile": "v1",
+      "mutation": false,
+      "result": "ProjectSummary[]",
+      "spec": "§7.7"
+    },
+    "session/list": {
+      "role": "viewer",
+      "profile": "v1",
+      "mutation": false
+    },
+    "session/get": {
+      "role": "viewer",
+      "profile": "v1",
+      "mutation": false
+    },
+    "session/create": {
+      "role": "controller",
+      "profile": "v1",
+      "mutation": true,
+      "params": "spec 19 §7 fields + SessionCreateAssistFields",
+      "spec": "§7; hub specs/002 adds agent, app, ephemeral (rules 8, 11, 12)"
+    },
+    "session/attach": {
+      "role": "viewer",
+      "profile": "v1",
+      "mutation": false,
+      "spec": "§7.1; result carries Session + SessionSnapshot"
+    },
+    "session/history": {
+      "role": "viewer",
+      "profile": "v1",
+      "mutation": false,
+      "spec": "§7.6; result { items: ItemSummary[], hasMore, revision }, limit <= 200"
+    },
+    "events/subscribe": {
+      "role": "viewer",
+      "profile": "v1",
+      "mutation": false,
+      "spec": "§7.2; from a Cursor"
+    },
+    "events/unsubscribe": {
+      "role": "viewer",
+      "profile": "v1",
+      "mutation": false
+    },
+    "events/ack": {
+      "role": "viewer",
+      "profile": "v1",
+      "mutation": false
+    },
+    "turn/start": {
+      "role": "controller",
+      "profile": "v1",
+      "mutation": true,
+      "spec": "§7.3; admission result with Turn + Cursor, not the model answer. hub specs/002 adds appContext",
+      "params": "spec 19 §7.3 fields + TurnStartAssistFields"
+    },
+    "turn/get": {
+      "role": "viewer",
+      "profile": "v1",
+      "mutation": false
+    },
+    "turn/stop": {
+      "role": "controller",
+      "profile": "v1",
+      "mutation": true,
+      "spec": "§7.4; idempotent"
+    },
+    "turn/interrupt": {
+      "role": "controller",
+      "profile": "v1",
+      "mutation": true,
+      "spec": "§7.4; idempotent"
+    },
+    "turn/cancel": {
+      "role": "controller",
+      "profile": "v1",
+      "mutation": true,
+      "spec": "§7.4; idempotent"
+    },
+    "turn/prioritize": {
+      "role": "controller",
+      "profile": "v1",
+      "mutation": true
+    },
+    "approval/respond": {
+      "role": "approver",
+      "profile": "v1",
+      "mutation": true,
+      "params": "ApprovalResponse",
+      "result": "ApprovalResult",
+      "spec": "§7.5"
+    },
+    "input/respond": {
+      "role": "controller",
+      "profile": "v1",
+      "mutation": true,
+      "params": "InputResponse",
+      "spec": "§7.5"
+    },
+    "attachment/create": {
+      "role": "controller",
+      "profile": "v1",
+      "mutation": true,
+      "spec": "§10"
+    },
+    "attachment/complete": {
+      "role": "controller",
+      "profile": "v1",
+      "mutation": true,
+      "spec": "§10"
+    },
+    "tools/advertise": {
+      "role": "controller",
+      "profile": "v1",
+      "mutation": true,
+      "params": "ToolsAdvertiseParams",
+      "result": "ToolsAdvertiseResult",
+      "spec": "hub specs/002. Two profiles by role: owner relays its own MCP and plugin tools (spec 19 §9.4, unchanged); controller relays one app run's tools, names <agent>__<tool> matching the session's agent profile, only from the connection that created the session, dropped when the turn ends. All or nothing: one bad name rejects the set (INVALID_ARGUMENT); a name taken by a Host or data-source tool is CONFLICT. Frozen at turn/start."
+    },
+    "session/revoke": {
+      "role": "owner",
+      "profile": "v1",
+      "mutation": true
+    },
+    "session/archive": {
+      "role": "owner",
+      "profile": "v1",
+      "mutation": true
+    },
+    "session/configure": {
+      "role": "controller",
+      "profile": "remote-host (v1.1)",
+      "mutation": true
+    },
+    "session/fork": {
+      "role": "controller",
+      "profile": "remote-host (v1.1)",
+      "mutation": true
+    },
+    "session/rename": {
+      "role": "controller",
+      "profile": "remote-host (v1.1)",
+      "mutation": true
+    },
+    "session/deriveTitle": {
+      "role": "controller",
+      "profile": "remote-host (v1.1)",
+      "mutation": true,
+      "spec": "result { updated }"
+    },
+    "session/delete": {
+      "role": "owner",
+      "profile": "remote-host (v1.1)",
+      "mutation": true
+    },
+    "session/compact": {
+      "role": "controller",
+      "profile": "remote-host (v1.1)",
+      "mutation": true
+    },
+    "workspace/list": {
+      "role": "viewer",
+      "profile": "remote-host (v1.1)",
+      "mutation": false
+    },
+    "workspace/read": {
+      "role": "viewer",
+      "profile": "remote-host (v1.1)",
+      "mutation": false
+    },
+    "workspace/diff": {
+      "role": "viewer",
+      "profile": "remote-host (v1.1)",
+      "mutation": false
+    },
+    "workspace/toolExecute": {
+      "role": "owner",
+      "profile": "remote-host (v1.1)",
+      "mutation": true,
+      "spec": "§6.2.1"
+    },
+    "workspace/toolAbort": {
+      "role": "owner",
+      "profile": "remote-host (v1.1)",
+      "mutation": true,
+      "spec": "§6.2.1"
+    },
+    "workspace/toolShell": {
+      "role": "owner",
+      "profile": "remote-host (v1.1)",
+      "mutation": false,
+      "spec": "§6.2.1"
+    },
+    "workspace/files": {
+      "role": "owner",
+      "profile": "remote-host (v1.1)",
+      "mutation": false,
+      "spec": "§6.2.1"
+    },
+    "workspace/pluginFiles": {
+      "role": "owner",
+      "profile": "remote-host (v1.1)",
+      "mutation": false,
+      "params": "WorkspacePluginFilesRequest",
+      "result": "WorkspacePluginFilesResult",
+      "spec": "§6.2.1"
+    },
+    "terminal/open": {
+      "role": "controller",
+      "profile": "remote-host (v1.1)",
+      "mutation": true,
+      "spec": "Role is the minimum only. Non-owners also need the per-device 'terminal' scope, granted only by the owner, default none (ADR 0007; desktop security spec §4.1, §7); else FORBIDDEN"
+    },
+    "terminal/input": {
+      "role": "controller",
+      "profile": "remote-host (v1.1)",
+      "mutation": true,
+      "spec": "Role is the minimum only. Non-owners also need the per-device 'terminal' scope, granted only by the owner, default none (ADR 0007; desktop security spec §4.1, §7); else FORBIDDEN"
+    },
+    "terminal/resize": {
+      "role": "controller",
+      "profile": "remote-host (v1.1)",
+      "mutation": true,
+      "spec": "Role is the minimum only. Non-owners also need the per-device 'terminal' scope, granted only by the owner, default none (ADR 0007; desktop security spec §4.1, §7); else FORBIDDEN"
+    },
+    "terminal/close": {
+      "role": "controller",
+      "profile": "remote-host (v1.1)",
+      "mutation": true,
+      "spec": "Role is the minimum only. Non-owners also need the per-device 'terminal' scope, granted only by the owner, default none (ADR 0007; desktop security spec §4.1, §7); else FORBIDDEN"
+    },
+    "connection/pair": {
+      "role": "authenticated",
+      "profile": "remote-host (v1.1)",
+      "mutation": true,
+      "result": "PairResult",
+      "spec": "only on a pairing connection (ppt1. bearer)"
+    },
+    "project/register": {
+      "role": "owner",
+      "profile": "remote-host (v1.1)",
+      "mutation": true
+    },
+    "project/browse": {
+      "role": "owner",
+      "profile": "remote-host (v1.1)",
+      "mutation": false
+    },
+    "device/issuePairing": {
+      "role": "owner",
+      "profile": "remote-host (v1.1)",
+      "mutation": true,
+      "params": "IssuePairingParams",
+      "result": "IssuePairingResult",
+      "spec": "phone pairing, ADR slyy-gateway-mode"
+    },
+    "device/list": {
+      "role": "owner",
+      "profile": "remote-host (v1.1)",
+      "mutation": false,
+      "spec": "DeviceSummary items; never token hashes"
+    },
+    "device/revoke": {
+      "role": "owner",
+      "profile": "remote-host (v1.1)",
+      "mutation": true,
+      "spec": "closes the device's connections with 4401"
+    },
+    "completion/stream": {
+      "role": "controller",
+      "profile": "v1",
+      "mutation": true,
+      "params": "CompletionStreamParams",
+      "result": "CompletionStreamResult",
+      "spec": "hub specs/001: context.idempotencyKey required (same key, same streamId); classes fast, smart; max 4 open streams per device (RATE_LIMITED). Older servers answer METHOD_NOT_FOUND"
+    },
+    "completion/cancel": {
+      "role": "controller",
+      "profile": "v1",
+      "mutation": true,
+      "params": "CompletionCancelParams",
+      "result": "CompletionCancelResult",
+      "spec": "hub specs/001"
+    }
+  },
+  "x-server-requests": {
+    "approval/request": {
+      "params": "{ approval: ApprovalRequest }",
+      "result": "ApprovalResponse",
+      "spec": "§9.1"
+    },
+    "input/request": {
+      "params": "InputRequest",
+      "result": "InputResponse",
+      "spec": "§9"
+    },
+    "tool/execute": {
+      "params": "ToolExecuteParams",
+      "result": "ToolExecuteResult",
+      "spec": "§9.4 relayed tool execution; hub specs/002 for the controller profile. Host permission decision precedes the relay; deadline is the tool's own timeout (default 30 s); no answer or a gone connection fails the tool with TOOL_FAILED and the turn continues; never retried on another connection."
+    }
+  },
+  "x-notifications": {
+    "session/event": {
+      "direction": "server->client",
+      "params": "EventEnvelope",
+      "spec": "§5.3"
+    },
+    "events/closed": {
+      "direction": "server->client",
+      "params": "{ subscriptionId, error: RemoteError, cursor: Cursor }",
+      "spec": "§8, §14a"
+    },
+    "notifications/initialized": {
+      "direction": "client->server",
+      "params": null,
+      "spec": "§3"
+    },
+    "completion/delta": {
+      "direction": "server->client",
+      "params": "CompletionDeltaParams",
+      "spec": "hub specs/001: zero or more deltas with text, then exactly one with finish; error only with finish=error"
+    }
+  },
+  "x-deferred": [
+    "turn/override",
+    "provider/*",
+    "secret/*"
+  ],
+  "x-errors": {
+    "envelope": "JSON-RPC error.data = RemoteError. error.code: -32601 METHOD_NOT_FOUND, -32602 INVALID_ARGUMENT, -32000 every other code.",
+    "codes": {
+      "UNAUTHORIZED": false,
+      "FORBIDDEN": false,
+      "PROTOCOL_MISMATCH": false,
+      "METHOD_NOT_FOUND": false,
+      "INVALID_ARGUMENT": false,
+      "NOT_FOUND": false,
+      "AGENT_UNAVAILABLE": true,
+      "AGENT_BUSY": false,
+      "CONFLICT": true,
+      "IDEMPOTENCY_CONFLICT": false,
+      "CURSOR_EXPIRED": false,
+      "CLIENT_TOO_SLOW": true,
+      "APPROVAL_EXPIRED": false,
+      "APPROVAL_STALE": false,
+      "PAYLOAD_TOO_LARGE": false,
+      "RATE_LIMITED": true,
+      "TOOL_FAILED": false,
+      "PAIRING_FAILED": false,
+      "PAIRING_TOKEN_EXPIRED": false,
+      "CAPABILITY_UNAVAILABLE": false,
+      "REMOTE_PATH_NOT_FOUND": false,
+      "REMOTE_PATH_FORBIDDEN": false,
+      "INTERNAL": "maybe"
+    },
+    "codes_note": "value = retriable",
+    "spec": "§13"
+  },
+  "$defs": {
+    "WorkspacePluginFilesRequest": {
+      "type": "object",
+      "required": [
+        "path",
+        "ref",
+        "operation",
+        "scope"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "ref": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "operation": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "list"
+            },
+            {
+              "type": "string",
+              "const": "preview"
+            }
+          ]
+        },
+        "scope": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "WorkspacePluginFilesResult": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "entries"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "list"
+            },
+            "entries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "path",
+                  "isDirectory"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "isDirectory": {
+                    "type": "boolean"
+                  },
+                  "size": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "mtimeMs": {
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "content",
+            "size",
+            "mtimeMs"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "text"
+            },
+            "content": {
+              "type": "string"
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "mtimeMs": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "dataUrl",
+            "size",
+            "mtimeMs"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "image"
+            },
+            "dataUrl": {
+              "type": "string",
+              "pattern": "^data:image/[a-zA-Z0-9.+-]+;base64,"
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "mtimeMs": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "size",
+            "mtimeMs"
+          ],
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "binary"
+                },
+                {
+                  "type": "string",
+                  "const": "tooLarge"
+                }
+              ]
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "mtimeMs": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RequestContext": {
+      "type": "object",
+      "required": [
+        "requestId"
+      ],
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "traceparent": {
+          "type": "string"
+        }
+      }
+    },
+    "Session": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "mode",
+        "status",
+        "planningState",
+        "permissionMode",
+        "queuedTurnIds",
+        "revision",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string"
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "workspaceLabel": {
+          "type": "string"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "agent"
+            },
+            {
+              "type": "string",
+              "const": "plan"
+            },
+            {
+              "type": "string",
+              "const": "goal"
+            }
+          ]
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "idle"
+            },
+            {
+              "type": "string",
+              "const": "running"
+            },
+            {
+              "type": "string",
+              "const": "waiting_permission"
+            },
+            {
+              "type": "string",
+              "const": "aborted"
+            },
+            {
+              "type": "string",
+              "const": "error"
+            }
+          ]
+        },
+        "planningState": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "inactive"
+            },
+            {
+              "type": "string",
+              "const": "planning"
+            },
+            {
+              "type": "string",
+              "const": "awaiting_approval"
+            }
+          ]
+        },
+        "permissionMode": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "ask"
+            },
+            {
+              "type": "string",
+              "const": "accept-edits"
+            },
+            {
+              "type": "string",
+              "const": "auto"
+            }
+          ]
+        },
+        "activeTurnId": {
+          "type": "string"
+        },
+        "queuedTurnIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "Turn": {
+      "type": "object",
+      "required": [
+        "id",
+        "sessionId",
+        "status",
+        "admission",
+        "effectivePermissionMode"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "queued"
+            },
+            {
+              "type": "string",
+              "const": "running"
+            },
+            {
+              "type": "string",
+              "const": "waiting_approval"
+            },
+            {
+              "type": "string",
+              "const": "waiting_input"
+            },
+            {
+              "type": "string",
+              "const": "completed"
+            },
+            {
+              "type": "string",
+              "const": "interrupted"
+            },
+            {
+              "type": "string",
+              "const": "failed"
+            },
+            {
+              "type": "string",
+              "const": "canceled"
+            }
+          ]
+        },
+        "admission": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "reject_if_busy"
+            },
+            {
+              "type": "string",
+              "const": "queue"
+            }
+          ]
+        },
+        "queuePosition": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "effectivePermissionMode": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "ask"
+            },
+            {
+              "type": "string",
+              "const": "accept-edits"
+            },
+            {
+              "type": "string",
+              "const": "auto"
+            }
+          ]
+        },
+        "idempotencyKey": {
+          "type": "string"
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "endedAt": {
+          "type": "string"
+        },
+        "error": {
+          "type": "object",
+          "required": [
+            "code",
+            "message",
+            "retriable",
+            "traceId"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "minLength": 1
+            },
+            "message": {
+              "type": "string"
+            },
+            "retriable": {
+              "type": "boolean"
+            },
+            "traceId": {
+              "type": "string"
+            },
+            "details": {}
+          }
+        }
+      }
+    },
+    "Cursor": {
+      "type": "object",
+      "required": [
+        "epoch",
+        "sequence"
+      ],
+      "properties": {
+        "epoch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "EventEnvelope": {
+      "type": "object",
+      "required": [
+        "eventId",
+        "scope",
+        "epoch",
+        "revision",
+        "kind",
+        "occurredAt",
+        "payload"
+      ],
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "session"
+            },
+            {
+              "type": "string",
+              "const": "host"
+            }
+          ]
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        },
+        "epoch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "afterSequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "session.created"
+            },
+            {
+              "type": "string",
+              "const": "session.changed"
+            },
+            {
+              "type": "string",
+              "const": "session.archived"
+            },
+            {
+              "type": "string",
+              "const": "host.changed"
+            },
+            {
+              "type": "string",
+              "const": "turn.queued"
+            },
+            {
+              "type": "string",
+              "const": "turn.started"
+            },
+            {
+              "type": "string",
+              "const": "turn.completed"
+            },
+            {
+              "type": "string",
+              "const": "turn.interrupted"
+            },
+            {
+              "type": "string",
+              "const": "turn.failed"
+            },
+            {
+              "type": "string",
+              "const": "turn.canceled"
+            },
+            {
+              "type": "string",
+              "const": "turn.activity"
+            },
+            {
+              "type": "string",
+              "const": "item.started"
+            },
+            {
+              "type": "string",
+              "const": "item.delta"
+            },
+            {
+              "type": "string",
+              "const": "item.completed"
+            },
+            {
+              "type": "string",
+              "const": "tool.progress"
+            },
+            {
+              "type": "string",
+              "const": "terminal.changed"
+            },
+            {
+              "type": "string",
+              "const": "terminal.output"
+            },
+            {
+              "type": "string",
+              "const": "approval.requested"
+            },
+            {
+              "type": "string",
+              "const": "approval.resolved"
+            },
+            {
+              "type": "string",
+              "const": "input.requested"
+            },
+            {
+              "type": "string",
+              "const": "input.resolved"
+            },
+            {
+              "type": "string",
+              "const": "resync.required"
+            }
+          ]
+        },
+        "occurredAt": {
+          "type": "string"
+        },
+        "parentToolCallId": {
+          "type": "string"
+        },
+        "nestedParentToolCallId": {
+          "type": "string"
+        },
+        "agentName": {
+          "type": "string"
+        },
+        "payload": {}
+      }
+    },
+    "ItemSummary": {
+      "type": "object",
+      "required": [
+        "id",
+        "turnId",
+        "itemType",
+        "status",
+        "createdAt",
+        "content"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "turnId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "itemType": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "message"
+            },
+            {
+              "type": "string",
+              "const": "tool"
+            },
+            {
+              "type": "string",
+              "const": "compaction"
+            }
+          ]
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "streaming"
+            },
+            {
+              "type": "string",
+              "const": "completed"
+            }
+          ]
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "parentToolCallId": {
+          "type": "string"
+        },
+        "nestedParentToolCallId": {
+          "type": "string"
+        },
+        "agentName": {
+          "type": "string"
+        },
+        "content": {},
+        "proposal": {
+          "$ref": "#/$defs/Proposal"
+        }
+      }
+    },
+    "SessionSnapshot": {
+      "type": "object",
+      "required": [
+        "session",
+        "queuedTurns",
+        "items",
+        "activeItems",
+        "pendingApprovals",
+        "pendingInputs",
+        "hasMoreHistory",
+        "cursor",
+        "revision",
+        "generatedAt"
+      ],
+      "properties": {
+        "session": {
+          "type": "object",
+          "required": [
+            "id",
+            "title",
+            "mode",
+            "status",
+            "planningState",
+            "permissionMode",
+            "queuedTurnIds",
+            "revision",
+            "createdAt",
+            "updatedAt"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "title": {
+              "type": "string"
+            },
+            "projectId": {
+              "type": "string"
+            },
+            "workspaceLabel": {
+              "type": "string"
+            },
+            "mode": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "agent"
+                },
+                {
+                  "type": "string",
+                  "const": "plan"
+                },
+                {
+                  "type": "string",
+                  "const": "goal"
+                }
+              ]
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "idle"
+                },
+                {
+                  "type": "string",
+                  "const": "running"
+                },
+                {
+                  "type": "string",
+                  "const": "waiting_permission"
+                },
+                {
+                  "type": "string",
+                  "const": "aborted"
+                },
+                {
+                  "type": "string",
+                  "const": "error"
+                }
+              ]
+            },
+            "planningState": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "inactive"
+                },
+                {
+                  "type": "string",
+                  "const": "planning"
+                },
+                {
+                  "type": "string",
+                  "const": "awaiting_approval"
+                }
+              ]
+            },
+            "permissionMode": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "ask"
+                },
+                {
+                  "type": "string",
+                  "const": "accept-edits"
+                },
+                {
+                  "type": "string",
+                  "const": "auto"
+                }
+              ]
+            },
+            "activeTurnId": {
+              "type": "string"
+            },
+            "queuedTurnIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "updatedAt": {
+              "type": "string"
+            }
+          }
+        },
+        "activeTurn": {
+          "type": "object",
+          "required": [
+            "id",
+            "sessionId",
+            "status",
+            "admission",
+            "effectivePermissionMode"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sessionId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "queued"
+                },
+                {
+                  "type": "string",
+                  "const": "running"
+                },
+                {
+                  "type": "string",
+                  "const": "waiting_approval"
+                },
+                {
+                  "type": "string",
+                  "const": "waiting_input"
+                },
+                {
+                  "type": "string",
+                  "const": "completed"
+                },
+                {
+                  "type": "string",
+                  "const": "interrupted"
+                },
+                {
+                  "type": "string",
+                  "const": "failed"
+                },
+                {
+                  "type": "string",
+                  "const": "canceled"
+                }
+              ]
+            },
+            "admission": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "reject_if_busy"
+                },
+                {
+                  "type": "string",
+                  "const": "queue"
+                }
+              ]
+            },
+            "queuePosition": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "effectivePermissionMode": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "ask"
+                },
+                {
+                  "type": "string",
+                  "const": "accept-edits"
+                },
+                {
+                  "type": "string",
+                  "const": "auto"
+                }
+              ]
+            },
+            "idempotencyKey": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": "string"
+            },
+            "endedAt": {
+              "type": "string"
+            },
+            "error": {
+              "type": "object",
+              "required": [
+                "code",
+                "message",
+                "retriable",
+                "traceId"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "message": {
+                  "type": "string"
+                },
+                "retriable": {
+                  "type": "boolean"
+                },
+                "traceId": {
+                  "type": "string"
+                },
+                "details": {}
+              }
+            }
+          }
+        },
+        "queuedTurns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "sessionId",
+              "status",
+              "admission",
+              "effectivePermissionMode"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sessionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "queued"
+                  },
+                  {
+                    "type": "string",
+                    "const": "running"
+                  },
+                  {
+                    "type": "string",
+                    "const": "waiting_approval"
+                  },
+                  {
+                    "type": "string",
+                    "const": "waiting_input"
+                  },
+                  {
+                    "type": "string",
+                    "const": "completed"
+                  },
+                  {
+                    "type": "string",
+                    "const": "interrupted"
+                  },
+                  {
+                    "type": "string",
+                    "const": "failed"
+                  },
+                  {
+                    "type": "string",
+                    "const": "canceled"
+                  }
+                ]
+              },
+              "admission": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "reject_if_busy"
+                  },
+                  {
+                    "type": "string",
+                    "const": "queue"
+                  }
+                ]
+              },
+              "queuePosition": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "effectivePermissionMode": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "ask"
+                  },
+                  {
+                    "type": "string",
+                    "const": "accept-edits"
+                  },
+                  {
+                    "type": "string",
+                    "const": "auto"
+                  }
+                ]
+              },
+              "idempotencyKey": {
+                "type": "string"
+              },
+              "startedAt": {
+                "type": "string"
+              },
+              "endedAt": {
+                "type": "string"
+              },
+              "error": {
+                "type": "object",
+                "required": [
+                  "code",
+                  "message",
+                  "retriable",
+                  "traceId"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retriable": {
+                    "type": "boolean"
+                  },
+                  "traceId": {
+                    "type": "string"
+                  },
+                  "details": {}
+                }
+              }
+            }
+          }
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "turnId",
+              "itemType",
+              "status",
+              "createdAt",
+              "content"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "turnId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "itemType": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "message"
+                  },
+                  {
+                    "type": "string",
+                    "const": "tool"
+                  },
+                  {
+                    "type": "string",
+                    "const": "compaction"
+                  }
+                ]
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "streaming"
+                  },
+                  {
+                    "type": "string",
+                    "const": "completed"
+                  }
+                ]
+              },
+              "sequence": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "parentToolCallId": {
+                "type": "string"
+              },
+              "nestedParentToolCallId": {
+                "type": "string"
+              },
+              "agentName": {
+                "type": "string"
+              },
+              "content": {}
+            }
+          }
+        },
+        "activeItems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "turnId",
+              "itemType",
+              "status",
+              "createdAt",
+              "content"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "turnId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "itemType": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "message"
+                  },
+                  {
+                    "type": "string",
+                    "const": "tool"
+                  },
+                  {
+                    "type": "string",
+                    "const": "compaction"
+                  }
+                ]
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "streaming"
+                  },
+                  {
+                    "type": "string",
+                    "const": "completed"
+                  }
+                ]
+              },
+              "sequence": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "parentToolCallId": {
+                "type": "string"
+              },
+              "nestedParentToolCallId": {
+                "type": "string"
+              },
+              "agentName": {
+                "type": "string"
+              },
+              "content": {}
+            }
+          }
+        },
+        "pendingApprovals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "sessionId",
+              "turnId",
+              "kind",
+              "summary",
+              "expiresAt",
+              "revision",
+              "allowedDecisions"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sessionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "turnId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "tool"
+                  },
+                  {
+                    "type": "string",
+                    "const": "plan"
+                  },
+                  {
+                    "type": "string",
+                    "const": "goal"
+                  }
+                ]
+              },
+              "summary": {
+                "type": "string"
+              },
+              "expiresAt": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "toolName": {
+                "type": "string"
+              },
+              "risk": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "low"
+                  },
+                  {
+                    "type": "string",
+                    "const": "medium"
+                  },
+                  {
+                    "type": "string",
+                    "const": "high"
+                  }
+                ]
+              },
+              "agentName": {
+                "type": "string"
+              },
+              "parentToolCallId": {
+                "type": "string"
+              },
+              "nestedParentToolCallId": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "question": {
+                "type": "string"
+              },
+              "artifact": {
+                "type": "object",
+                "required": [
+                  "relativePath",
+                  "sha256",
+                  "sizeBytes"
+                ],
+                "properties": {
+                  "relativePath": {
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "type": "string"
+                  },
+                  "sizeBytes": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "allowedDecisions": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "allow-once"
+                    },
+                    {
+                      "type": "string",
+                      "const": "allow-session"
+                    },
+                    {
+                      "type": "string",
+                      "const": "deny"
+                    },
+                    {
+                      "type": "string",
+                      "const": "approve"
+                    },
+                    {
+                      "type": "string",
+                      "const": "reject"
+                    }
+                  ]
+                },
+                "minItems": 1
+              },
+              "allowedPermissionModes": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "ask"
+                    },
+                    {
+                      "type": "string",
+                      "const": "accept-edits"
+                    },
+                    {
+                      "type": "string",
+                      "const": "auto"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "pendingInputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "sessionId",
+              "turnId",
+              "expiresAt",
+              "questions"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sessionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "turnId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "expiresAt": {
+                "type": "string"
+              },
+              "agentName": {
+                "type": "string"
+              },
+              "parentToolCallId": {
+                "type": "string"
+              },
+              "nestedParentToolCallId": {
+                "type": "string"
+              },
+              "questions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "question",
+                    "options",
+                    "multiSelect"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "question": {
+                      "type": "string"
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "multiSelect": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "minItems": 1
+              }
+            }
+          }
+        },
+        "hasMoreHistory": {
+          "type": "boolean"
+        },
+        "cursor": {
+          "type": "object",
+          "required": [
+            "epoch",
+            "sequence"
+          ],
+          "properties": {
+            "epoch": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sequence": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "generatedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "ApprovalRequest": {
+      "type": "object",
+      "required": [
+        "id",
+        "sessionId",
+        "turnId",
+        "kind",
+        "summary",
+        "expiresAt",
+        "revision",
+        "allowedDecisions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "turnId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "tool"
+            },
+            {
+              "type": "string",
+              "const": "plan"
+            },
+            {
+              "type": "string",
+              "const": "goal"
+            }
+          ]
+        },
+        "summary": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "toolName": {
+          "type": "string"
+        },
+        "risk": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "low"
+            },
+            {
+              "type": "string",
+              "const": "medium"
+            },
+            {
+              "type": "string",
+              "const": "high"
+            }
+          ]
+        },
+        "agentName": {
+          "type": "string"
+        },
+        "parentToolCallId": {
+          "type": "string"
+        },
+        "nestedParentToolCallId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "artifact": {
+          "type": "object",
+          "required": [
+            "relativePath",
+            "sha256",
+            "sizeBytes"
+          ],
+          "properties": {
+            "relativePath": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            },
+            "sizeBytes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "allowedDecisions": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "allow-once"
+              },
+              {
+                "type": "string",
+                "const": "allow-session"
+              },
+              {
+                "type": "string",
+                "const": "deny"
+              },
+              {
+                "type": "string",
+                "const": "approve"
+              },
+              {
+                "type": "string",
+                "const": "reject"
+              }
+            ]
+          },
+          "minItems": 1
+        },
+        "allowedPermissionModes": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "ask"
+              },
+              {
+                "type": "string",
+                "const": "accept-edits"
+              },
+              {
+                "type": "string",
+                "const": "auto"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "ApprovalResponse": {
+      "type": "object",
+      "required": [
+        "approvalId",
+        "decision",
+        "context"
+      ],
+      "properties": {
+        "approvalId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "allow-once"
+            },
+            {
+              "type": "string",
+              "const": "allow-session"
+            },
+            {
+              "type": "string",
+              "const": "deny"
+            },
+            {
+              "type": "string",
+              "const": "approve"
+            },
+            {
+              "type": "string",
+              "const": "reject"
+            }
+          ]
+        },
+        "permissionMode": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "ask"
+            },
+            {
+              "type": "string",
+              "const": "accept-edits"
+            },
+            {
+              "type": "string",
+              "const": "auto"
+            }
+          ]
+        },
+        "context": {
+          "type": "object",
+          "required": [
+            "requestId"
+          ],
+          "properties": {
+            "requestId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "minLength": 1
+            },
+            "expectedRevision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "traceparent": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "ApprovalResult": {
+      "type": "object",
+      "required": [
+        "approvalId",
+        "status",
+        "alreadyResolved",
+        "revision"
+      ],
+      "properties": {
+        "approvalId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "resolved"
+            },
+            {
+              "type": "string",
+              "const": "expired"
+            },
+            {
+              "type": "string",
+              "const": "canceled"
+            }
+          ]
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "allow-once"
+            },
+            {
+              "type": "string",
+              "const": "allow-session"
+            },
+            {
+              "type": "string",
+              "const": "deny"
+            },
+            {
+              "type": "string",
+              "const": "approve"
+            },
+            {
+              "type": "string",
+              "const": "reject"
+            }
+          ]
+        },
+        "permissionMode": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "ask"
+            },
+            {
+              "type": "string",
+              "const": "accept-edits"
+            },
+            {
+              "type": "string",
+              "const": "auto"
+            }
+          ]
+        },
+        "alreadyResolved": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "InputRequest": {
+      "type": "object",
+      "required": [
+        "id",
+        "sessionId",
+        "turnId",
+        "expiresAt",
+        "questions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "turnId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "agentName": {
+          "type": "string"
+        },
+        "parentToolCallId": {
+          "type": "string"
+        },
+        "nestedParentToolCallId": {
+          "type": "string"
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "question",
+              "options",
+              "multiSelect"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "question": {
+                "type": "string"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "multiSelect": {
+                "type": "boolean"
+              }
+            }
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "InputResponse": {
+      "type": "object",
+      "required": [
+        "inputId",
+        "answers",
+        "context"
+      ],
+      "properties": {
+        "inputId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "context": {
+          "type": "object",
+          "required": [
+            "requestId"
+          ],
+          "properties": {
+            "requestId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "minLength": 1
+            },
+            "expectedRevision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "traceparent": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "Attachment": {
+      "type": "object",
+      "required": [
+        "id",
+        "sessionId",
+        "name",
+        "mimeType",
+        "sizeBytes",
+        "sha256",
+        "status",
+        "expiresAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "mimeType": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "pending"
+            },
+            {
+              "type": "string",
+              "const": "ready"
+            },
+            {
+              "type": "string",
+              "const": "expired"
+            },
+            {
+              "type": "string",
+              "const": "rejected"
+            }
+          ]
+        },
+        "expiresAt": {
+          "type": "string"
+        }
+      }
+    },
+    "HostSummary": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "status",
+        "lastSeenAt",
+        "protocolVersion"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "online"
+            },
+            {
+              "type": "string",
+              "const": "offline"
+            }
+          ]
+        },
+        "lastSeenAt": {
+          "type": "string"
+        },
+        "protocolVersion": {
+          "type": "string"
+        }
+      }
+    },
+    "ProjectSummary": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "archived"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string"
+        },
+        "archived": {
+          "type": "boolean"
+        }
+      }
+    },
+    "InitializeParams": {
+      "type": "object",
+      "required": [
+        "protocolVersion",
+        "client",
+        "bindings",
+        "capabilities"
+      ],
+      "properties": {
+        "protocolVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "client": {
+          "type": "object",
+          "required": [
+            "name",
+            "version"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          }
+        },
+        "bindings": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "RACP-WS"
+              },
+              {
+                "type": "string",
+                "const": "RACP-HTTP"
+              },
+              {
+                "type": "string",
+                "const": "RACP-GRPC"
+              }
+            ]
+          }
+        },
+        "capabilities": {
+          "type": "object",
+          "properties": {
+            "eventReplay": {
+              "type": "boolean"
+            },
+            "approvals": {
+              "type": "boolean"
+            },
+            "inputRequests": {
+              "type": "boolean"
+            },
+            "attachments": {
+              "type": "boolean"
+            },
+            "turnQueue": {
+              "type": "boolean"
+            },
+            "hostEvents": {
+              "type": "boolean"
+            },
+            "history": {
+              "type": "boolean"
+            },
+            "toolRelay": {
+              "type": "boolean"
+            },
+            "terminal": {
+              "type": "boolean"
+            }
+          }
+        },
+        "maxReceiveBytes": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "InitializeResult": {
+      "type": "object",
+      "required": [
+        "protocolVersion",
+        "server",
+        "connectionId",
+        "principal",
+        "capabilities",
+        "limits",
+        "policy"
+      ],
+      "properties": {
+        "protocolVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "server": {
+          "type": "object",
+          "required": [
+            "name",
+            "version"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            },
+            "hostId": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "connectionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "principal": {
+          "type": "object",
+          "required": [
+            "subject",
+            "roles"
+          ],
+          "properties": {
+            "subject": {
+              "type": "string",
+              "minLength": 1
+            },
+            "roles": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "viewer"
+                  },
+                  {
+                    "type": "string",
+                    "const": "controller"
+                  },
+                  {
+                    "type": "string",
+                    "const": "approver"
+                  },
+                  {
+                    "type": "string",
+                    "const": "owner"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "capabilities": {
+          "type": "object",
+          "required": [
+            "eventReplay",
+            "snapshot",
+            "approvals",
+            "inputRequests",
+            "attachments",
+            "serverRequests",
+            "turnQueue",
+            "hostEvents",
+            "history",
+            "remoteHostProfile",
+            "toolRelay",
+            "terminal",
+            "notifications",
+            "bindings"
+          ],
+          "properties": {
+            "eventReplay": {
+              "type": "boolean"
+            },
+            "snapshot": {
+              "type": "boolean"
+            },
+            "approvals": {
+              "type": "boolean"
+            },
+            "inputRequests": {
+              "type": "boolean"
+            },
+            "attachments": {
+              "type": "boolean"
+            },
+            "serverRequests": {
+              "type": "boolean"
+            },
+            "turnQueue": {
+              "type": "boolean"
+            },
+            "hostEvents": {
+              "type": "boolean"
+            },
+            "history": {
+              "type": "boolean"
+            },
+            "remoteHostProfile": {
+              "type": "boolean"
+            },
+            "toolRelay": {
+              "type": "boolean"
+            },
+            "terminal": {
+              "type": "boolean"
+            },
+            "workspaceTools": {
+              "type": "boolean"
+            },
+            "workspaceFiles": {
+              "type": "boolean"
+            },
+            "workspacePluginFiles": {
+              "type": "boolean"
+            },
+            "notifications": {
+              "type": "boolean"
+            },
+            "bindings": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "RACP-WS"
+                  },
+                  {
+                    "type": "string",
+                    "const": "RACP-HTTP"
+                  },
+                  {
+                    "type": "string",
+                    "const": "RACP-GRPC"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "required": [
+            "maxFrameBytes",
+            "maxPromptBytes",
+            "maxAttachmentBytes",
+            "maxSubscriptionsPerConnection",
+            "maxQueuedTurnsPerSession",
+            "replayWindowEvents",
+            "replayWindowMs",
+            "maxConnectedClients",
+            "terminalReplayRingBytes",
+            "maxOpenTerminalsPerSession"
+          ],
+          "properties": {
+            "maxFrameBytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxPromptBytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxAttachmentBytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxSubscriptionsPerConnection": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxQueuedTurnsPerSession": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "replayWindowEvents": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "replayWindowMs": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxConnectedClients": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "terminalReplayRingBytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxOpenTerminalsPerSession": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "policy": {
+          "type": "object",
+          "required": [
+            "remoteMaxPermissionMode",
+            "applyCeilingToPairedDevices",
+            "approvalLifetimeMs"
+          ],
+          "properties": {
+            "remoteMaxPermissionMode": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "ask"
+                },
+                {
+                  "type": "string",
+                  "const": "accept-edits"
+                },
+                {
+                  "type": "string",
+                  "const": "auto"
+                }
+              ]
+            },
+            "applyCeilingToPairedDevices": {
+              "type": "boolean"
+            },
+            "approvalLifetimeMs": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    "RemoteError": {
+      "type": "object",
+      "required": [
+        "code",
+        "message",
+        "retriable",
+        "traceId"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string"
+        },
+        "retriable": {
+          "type": "boolean"
+        },
+        "traceId": {
+          "type": "string"
+        },
+        "details": {}
+      }
+    },
+    "Limits": {
+      "type": "object",
+      "required": [
+        "maxFrameBytes",
+        "maxPromptBytes",
+        "maxAttachmentBytes",
+        "maxSubscriptionsPerConnection",
+        "maxQueuedTurnsPerSession",
+        "replayWindowEvents",
+        "replayWindowMs",
+        "maxConnectedClients",
+        "terminalReplayRingBytes",
+        "maxOpenTerminalsPerSession"
+      ],
+      "properties": {
+        "maxFrameBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxPromptBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxAttachmentBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxSubscriptionsPerConnection": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxQueuedTurnsPerSession": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "replayWindowEvents": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "replayWindowMs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxConnectedClients": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "terminalReplayRingBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxOpenTerminalsPerSession": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "Policy": {
+      "type": "object",
+      "required": [
+        "remoteMaxPermissionMode",
+        "applyCeilingToPairedDevices",
+        "approvalLifetimeMs"
+      ],
+      "properties": {
+        "remoteMaxPermissionMode": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "ask"
+            },
+            {
+              "type": "string",
+              "const": "accept-edits"
+            },
+            {
+              "type": "string",
+              "const": "auto"
+            }
+          ]
+        },
+        "applyCeilingToPairedDevices": {
+          "type": "boolean"
+        },
+        "approvalLifetimeMs": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "DeviceSummary": {
+      "type": "object",
+      "required": [
+        "deviceId",
+        "label",
+        "roles",
+        "createdAt"
+      ],
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string"
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "viewer"
+              },
+              {
+                "type": "string",
+                "const": "controller"
+              },
+              {
+                "type": "string",
+                "const": "approver"
+              },
+              {
+                "type": "string",
+                "const": "owner"
+              }
+            ]
+          }
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "lastSeenAt": {
+          "type": "string"
+        },
+        "revokedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "IssuePairingParams": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "viewer"
+              },
+              {
+                "type": "string",
+                "const": "controller"
+              },
+              {
+                "type": "string",
+                "const": "approver"
+              },
+              {
+                "type": "string",
+                "const": "owner"
+              }
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 4
+        },
+        "lifetimeMs": {
+          "type": "integer",
+          "minimum": 30000,
+          "maximum": 600000
+        }
+      },
+      "additionalProperties": false
+    },
+    "IssuePairingResult": {
+      "type": "object",
+      "required": [
+        "token",
+        "expiresAt",
+        "roles"
+      ],
+      "properties": {
+        "token": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "viewer"
+              },
+              {
+                "type": "string",
+                "const": "controller"
+              },
+              {
+                "type": "string",
+                "const": "approver"
+              },
+              {
+                "type": "string",
+                "const": "owner"
+              }
+            ]
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "PairResult": {
+      "type": "object",
+      "required": [
+        "deviceId",
+        "deviceToken",
+        "roles"
+      ],
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "deviceToken": {
+          "type": "string",
+          "minLength": 1
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "viewer"
+              },
+              {
+                "type": "string",
+                "const": "controller"
+              },
+              {
+                "type": "string",
+                "const": "approver"
+              },
+              {
+                "type": "string",
+                "const": "owner"
+              }
+            ]
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "CompletionMessage": {
+      "type": "object",
+      "required": [
+        "role",
+        "content"
+      ],
+      "properties": {
+        "role": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "system"
+            },
+            {
+              "type": "string",
+              "const": "user"
+            },
+            {
+              "type": "string",
+              "const": "assistant"
+            }
+          ]
+        },
+        "content": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CompletionStreamParams": {
+      "type": "object",
+      "required": [
+        "context",
+        "class",
+        "messages"
+      ],
+      "properties": {
+        "context": {
+          "type": "object",
+          "required": [
+            "requestId",
+            "idempotencyKey"
+          ],
+          "properties": {
+            "requestId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "minLength": 1
+            },
+            "expectedRevision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "traceparent": {
+              "type": "string"
+            }
+          }
+        },
+        "class": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "fast"
+            },
+            {
+              "type": "string",
+              "const": "smart"
+            }
+          ]
+        },
+        "messages": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "role",
+              "content"
+            ],
+            "properties": {
+              "role": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "system"
+                  },
+                  {
+                    "type": "string",
+                    "const": "user"
+                  },
+                  {
+                    "type": "string",
+                    "const": "assistant"
+                  }
+                ]
+              },
+              "content": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "maxTokens": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "app": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "CompletionStreamResult": {
+      "type": "object",
+      "required": [
+        "streamId"
+      ],
+      "properties": {
+        "streamId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "CompletionDeltaParams": {
+      "type": "object",
+      "required": [
+        "streamId"
+      ],
+      "properties": {
+        "streamId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string"
+        },
+        "finish": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "stop"
+            },
+            {
+              "type": "string",
+              "const": "length"
+            },
+            {
+              "type": "string",
+              "const": "cancelled"
+            },
+            {
+              "type": "string",
+              "const": "error"
+            }
+          ]
+        },
+        "error": {
+          "type": "object",
+          "required": [
+            "code",
+            "message",
+            "retriable",
+            "traceId"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "minLength": 1
+            },
+            "message": {
+              "type": "string"
+            },
+            "retriable": {
+              "type": "boolean"
+            },
+            "traceId": {
+              "type": "string"
+            },
+            "details": {}
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "CompletionCancelParams": {
+      "type": "object",
+      "required": [
+        "context",
+        "streamId"
+      ],
+      "properties": {
+        "context": {
+          "type": "object",
+          "required": [
+            "requestId"
+          ],
+          "properties": {
+            "requestId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "minLength": 1
+            },
+            "expectedRevision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "traceparent": {
+              "type": "string"
+            }
+          }
+        },
+        "streamId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "CompletionCancelResult": {
+      "type": "object",
+      "required": [
+        "cancelled"
+      ],
+      "properties": {
+        "cancelled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "RelayedTool": {
+      "type": "object",
+      "description": "hub specs/002: a tool one app answers, advertised for one session (controller profile of tools/advertise). Name and description limits equal haven.v1.1 AppTool; the <agent> part must equal the session's agent. inputSchema: JSON Schema object, <= 8 KiB serialized.",
+      "required": [
+        "name",
+        "description",
+        "inputSchema"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}__[a-z][a-z0-9_]{0,63}$"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolsAdvertiseParams": {
+      "type": "object",
+      "required": [
+        "context",
+        "sessionId",
+        "tools"
+      ],
+      "properties": {
+        "context": {
+          "type": "object",
+          "required": [
+            "requestId",
+            "idempotencyKey"
+          ],
+          "properties": {
+            "requestId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "minLength": 1
+            },
+            "expectedRevision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "traceparent": {
+              "type": "string"
+            }
+          }
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tools": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/RelayedTool"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolsAdvertiseResult": {
+      "type": "object",
+      "required": [
+        "tools"
+      ],
+      "properties": {
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolExecuteParams": {
+      "type": "object",
+      "description": "Server request tool/execute (spec 19 §9.4), sent only on the connection that advertised the tool (tools/advertise, owner or controller profile). args are the agent's, untrusted.",
+      "required": [
+        "executionId",
+        "sessionId",
+        "turnId",
+        "toolCallId",
+        "toolName",
+        "args"
+      ],
+      "properties": {
+        "executionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "turnId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "toolCallId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "toolName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "args": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolExecuteResult": {
+      "type": "object",
+      "description": "Answer to tool/execute, <= Limits.maxFrameBytes. A failing tool is a result with isError=true. Haven maps it 1:1 from haven.v1.1 AppToolsCallResult {content, is_error}.",
+      "required": [
+        "result"
+      ],
+      "properties": {
+        "result": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToolContent"
+          }
+        },
+        "isError": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SessionCreateAssistFields": {
+      "type": "object",
+      "description": "hub specs/002: optional fields added to session/create params (spec 19 §7). agent: the agent profile (slyyd config, run by pi), a request slyyd checks against what the app key may run (rule 11); app: haven.v1 app key, metering only (rule 8); ephemeral: hidden from other devices' session/list (rule 12).",
+      "properties": {
+        "agent": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        },
+        "app": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ephemeral": {
+          "type": "boolean"
+        }
+      }
+    },
+    "TurnStartAssistFields": {
+      "type": "object",
+      "description": "hub specs/002: optional field added to turn/start params (spec 19 §7.3). appContext is untrusted data, <= Limits.maxPromptBytes serialized.",
+      "properties": {
+        "appContext": {
+          "type": "object"
+        }
+      }
+    },
+    "ToolContent": {
+      "type": "object",
+      "description": "One part of a relayed tool result. Only text so far (spec 002 O3: images).",
+      "required": [
+        "type",
+        "text"
+      ],
+      "properties": {
+        "type": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "text"
+            }
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "Proposal": {
+      "type": "object",
+      "description": "hub specs/002 rule 13: output of the profile's propose tool, carried on item.completed. Never applied by the agent; the app shows it and the user decides. draft: body, subject?, to?, cc?. event: title, start, end?, allDay?, location?, attendees?, video?, notes? (ISO 8601). Writes are not proposals: they are approval.requested (rule 14). Haven maps fields 1:1 to haven.v1.1 Proposal (snake_case, kind -> type).",
+      "required": [
+        "id",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "draft"
+            },
+            {
+              "type": "string",
+              "const": "event"
+            }
+          ]
+        },
+        "body": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "to": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cc": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "title": {
+          "type": "string"
+        },
+        "start": {
+          "type": "string"
+        },
+        "end": {
+          "type": "string"
+        },
+        "allDay": {
+          "type": "boolean"
+        },
+        "location": {
+          "type": "string"
+        },
+        "attendees": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "video": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

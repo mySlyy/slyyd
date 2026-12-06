@@ -1,0 +1,37 @@
+# Size and attack-surface guard for the 1000 kB gate (hub ADR 0013).
+#
+# slyyd uses threads, the OS's TLS and SQLite, and the codecs it shares with
+# slyy-haven's haven-core. Every crate below is banned because it alone would
+# eat a large share of the budget, or pull in an async runtime we do not want.
+# Adding one needs an ADR, not a review comment.
+[bans]
+multiple-versions = "deny"
+deny = [
+  { name = "tokio" },
+  { name = "tokio-rustls" },
+  { name = "tokio-tungstenite" },
+  { name = "tungstenite" },
+  { name = "futures-util" },
+  { name = "async-std" },
+  { name = "smol" },
+  { name = "hyper" },
+  { name = "reqwest" },
+  { name = "ureq" },
+  { name = "rustls" },
+  { name = "ring" },
+  { name = "aws-lc-rs" },
+  { name = "openssl-src" },
+  { name = "serde" },
+  { name = "serde_json" },
+  { name = "rusqlite" },
+  { name = "libsqlite3-sys" },
+  { name = "regex" },
+  { name = "chrono" },
+  { name = "mimalloc" },
+]
+
+[licenses]
+allow = ["MIT", "Apache-2.0", "LGPL-3.0", "LGPL-3.0-or-later"]
+
+[advisories]
+yanked = "deny"
